@@ -83,6 +83,15 @@ java() {
 	fi
 }
 
+# The pre-patched app checks live in the shared extension as a /Check class
+# with a boolean shouldRun() (patches 2.6.0: app/morphe/extension/shared/checks/Check).
+# paccer.jar rewrites shouldRun() to return false and exits 1 with no output
+# when it finds no such method, so check for it first: patches 2.7.0 removed
+# the checks package, and that bundle must build without a strip, not fail.
+mph_checks_present() {
+	unzip -p "$1" "$2" 2>/dev/null | grep -a -E 'shouldRun|/Check;' >/dev/null
+}
+
 get_prebuilts() {
 	local cli_src=$1 cli_ver=$2 patches_src=$3 patches_ver=$4
 	pr "Getting prebuilts (${patches_src%/*})" >&2
@@ -166,22 +175,32 @@ get_prebuilts() {
 		if [ "$tag" = "Patches" ]; then
 			if [ "$grab_cl" = "true" ]; then echo -e "[Changelog](https://github.com/${src}/releases/tag/${tag_name})\n" >>"${cl_dir}/changelog.md"; fi
 			if [ "$REMOVE_MPH_INTEGRATIONS_CHECKS" = "true" ]; then
-				local extensions_ext
-				extensions_ext=$(unzip -l "${file}" "extensions/shared.*" | grep -o "shared\..*") extensions_ext="${extensions_ext#*.}"
-				(
-					mkdir -p "${file}-zip" || return 1
-					unzip -qo "${file}" -d "${file}-zip" || return 1
-					java -cp "${BIN_DIR}/paccer.jar:${BIN_DIR}/dexlib2.jar" com.jhc.Main "${file}-zip/extensions/shared.${extensions_ext}" "${file}-zip/extensions/shared-patched.${extensions_ext}" || return 1
-					mv -f "${file}-zip/extensions/shared-patched.${extensions_ext}" "${file}-zip/extensions/shared.${extensions_ext}" || return 1
-					rm "${file}" || return 1
-					cd "${file}-zip" || abort
-					zip -0rq "${CWD}/${file}" . || return 1
-				) >&2 || {
-					rm -r "${file}-zip" || :
-					epr "Failed to strip integration checks from '$file' (needs unzip, zip and java on PATH)"
+				local extensions_ext shared_ext
+				extensions_ext=$(unzip -l "${file}" "extensions/shared.*" | grep -o "shared\..*") || :
+				extensions_ext="${extensions_ext#*.}"
+				if [ -z "$extensions_ext" ]; then
+					epr "No shared extension found in '$file'"
 					return 1
-				}
-				rm -r "${file}-zip" || :
+				fi
+				shared_ext="extensions/shared.${extensions_ext}"
+				if ! mph_checks_present "$file" "$shared_ext"; then
+					pr "No integration checks in '$file'; skipping the strip" >&2
+				else
+					(
+						mkdir -p "${file}-zip" || return 1
+						unzip -qo "${file}" -d "${file}-zip" || return 1
+						java -cp "${BIN_DIR}/paccer.jar:${BIN_DIR}/dexlib2.jar" com.jhc.Main "${file}-zip/${shared_ext}" "${file}-zip/extensions/shared-patched.${extensions_ext}" || return 1
+						mv -f "${file}-zip/extensions/shared-patched.${extensions_ext}" "${file}-zip/${shared_ext}" || return 1
+						rm "${file}" || return 1
+						cd "${file}-zip" || abort
+						zip -0rq "${CWD}/${file}" . || return 1
+					) >&2 || {
+						rm -r "${file}-zip" || :
+						epr "Failed to strip integration checks from '$file' (needs unzip, zip and java on PATH)"
+						return 1
+					}
+					rm -r "${file}-zip" || :
+				fi
 			fi
 		fi
 		echo -n "$file "

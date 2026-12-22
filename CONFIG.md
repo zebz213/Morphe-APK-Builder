@@ -15,7 +15,7 @@ There exists an example below with all defaults shown and all the keys explicitl
 **All keys are optional** (except download urls) and are assigned to their default values if not set explicitly.  
 
 ```toml
-remove-mph-integrations-checks = true # remove checks from the morphe integrations
+remove-mph-integrations-checks = true # remove checks from the morphe integrations (no-op when the patch bundle has none)
 dpi = "nodpi anydpi 120-640dpi"      # dpi packages to be searched in order. default: "nodpi anydpi"
 
 patches-source = "MorpheApp/morphe-patches" # where to fetch patches bundle from. default: "MorpheApp/morphe-patches"
